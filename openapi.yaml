@@ -1,0 +1,429 @@
+openapi: '3.0.3'
+info:
+  title: API Bibliothèque
+  version: '2.0.0'
+  description: API REST de gestion d'une bibliothèque (Livres, Auteurs, Emprunts, IA OpenAI, Paiements Stripe & Webhooks) - Cours 2026
+servers:
+  - url: http://127.0.0.1:8000/api/v1
+    description: Serveur local Laravel
+  - url: http://localhost:8000/api/v1
+    description: Serveur de développement
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Author:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        first_name: { type: string, example: 'Robert' }
+        last_name: { type: string, example: 'Martin' }
+        nationality: { type: string, example: 'Américaine' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    Book:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        title: { type: string, example: 'Clean Code' }
+        isbn: { type: string, example: '978-0132350884' }
+        year: { type: integer, example: 2008 }
+        available: { type: boolean, example: true }
+        author_id: { type: integer, example: 1 }
+        summary: { type: string, nullable: true, example: 'Clean Code est un guide pratique pour écrire du code lisible et maintenable.' }
+        author: { $ref: '#/components/schemas/Author' }
+
+    Borrow:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        user_name: { type: string, example: 'Rakoto Jean' }
+        book_id: { type: integer, example: 2 }
+        borrowed_at: { type: string, format: date-time }
+        returned_at: { type: string, format: date-time, nullable: true }
+        payment_status: { type: string, enum: [pending, paid, free], example: 'free' }
+
+    CreateAuthorInput:
+      type: object
+      required: [first_name, last_name, nationality]
+      properties:
+        first_name: { type: string, example: 'Victor' }
+        last_name: { type: string, example: 'Hugo' }
+        nationality: { type: string, example: 'Française' }
+
+    UpdateAuthorInput:
+      type: object
+      properties:
+        first_name: { type: string, example: 'Victor' }
+        last_name: { type: string, example: 'Hugo' }
+        nationality: { type: string, example: 'Française' }
+
+    CreateBookInput:
+      type: object
+      required: [title, isbn, year, author_id]
+      properties:
+        title: { type: string, example: 'Les Misérables' }
+        isbn: { type: string, example: '978-2070409228' }
+        year: { type: integer, example: 1862 }
+        available: { type: boolean, example: true }
+        author_id: { type: integer, example: 1 }
+
+    UpdateBookInput:
+      type: object
+      properties:
+        title: { type: string, example: 'Clean Code (2e édition)' }
+        isbn: { type: string, example: '978-0132350884' }
+        year: { type: integer, example: 2009 }
+        available: { type: boolean, example: true }
+        author_id: { type: integer, example: 1 }
+
+    BorrowInput:
+      type: object
+      required: [user_name, book_id]
+      properties:
+        user_name: { type: string, example: 'Rabe Paul' }
+        book_id: { type: integer, example: 1 }
+
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: 'admin@biblio.com' }
+        password: { type: string, format: password, example: 'password123' }
+
+    AuthPayload:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            token: { type: string, example: '1|abcdef1234567890...' }
+            user:
+              type: object
+              properties:
+                id: { type: integer, example: 1 }
+                name: { type: string, example: 'Admin Biblio' }
+                email: { type: string, example: 'admin@biblio.com' }
+                subscription_status: { type: string, enum: [free, premium], example: 'free' }
+        message: { type: string, example: 'Connexion réussie' }
+
+    SummaryResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            book_id: { type: integer, example: 1 }
+            title: { type: string, example: 'Clean Code' }
+            summary: { type: string, example: 'Clean Code est un guide pratique pour écrire du code lisible...' }
+            generated_by: { type: string, example: 'gemini-2.0-flash' }
+            generated_at: { type: string, format: date-time, example: '2026-04-23T08:15:00Z' }
+        message: { type: string, nullable: true, example: 'Résumé existant retourné (pas de nouvel appel API)' }
+
+    SmartSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string, example: 'un livre sur les bonnes pratiques de programmation en Java' }
+
+    SmartSearchResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        query: { type: string, example: 'un livre sur les bonnes pratiques de programmation en Java' }
+        keywords:
+          type: array
+          items: { type: string }
+          example: ['programmation', 'Java', 'bonnes pratiques']
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Book' }
+
+    PaymentIntentResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            client_secret: { type: string, example: 'pi_3Px123456_secret_abcdef' }
+            amount: { type: integer, example: 500 }
+            currency: { type: string, example: 'eur' }
+            publishable_key: { type: string, example: 'pk_test_51Px...' }
+
+    SubscriptionStatusResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+        data:
+          type: object
+          properties:
+            user_id: { type: integer, example: 1 }
+            email: { type: string, example: 'admin@biblio.com' }
+            subscription_status: { type: string, enum: [free, premium], example: 'free' }
+
+    ErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        message: { type: string, example: 'Validation échouée' }
+        errors: { type: object, nullable: true }
+
+paths:
+  /auth/login:
+    post:
+      tags: [Authentification]
+      summary: Connexion et génération du token Bearer
+      description: Authentifie un utilisateur et retourne un jeton d'accès Sanctum.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginInput' }
+      responses:
+        '200':
+          description: Authentification réussie
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthPayload' }
+        '401':
+          description: Identifiants incorrects
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422':
+          description: Validation échouée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /authors:
+    get:
+      tags: [Authors]
+      summary: Liste tous les auteurs
+      responses:
+        '200':
+          description: Liste des auteurs retournée avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Author' }
+                  message: { type: string }
+    post:
+      tags: [Authors]
+      summary: Créer un auteur
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAuthorInput' }
+      responses:
+        '201':
+          description: Auteur créé avec succès
+        '401':
+          description: Non authentifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '422':
+          description: Validation échouée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /authors/{id}:
+    get:
+      tags: [Authors]
+      summary: Détails d'un auteur et ses livres
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Détails de l'auteur
+        '404':
+          description: Auteur introuvable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+    put:
+      tags: [Authors]
+      summary: Modifier un auteur
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAuthorInput' }
+      responses:
+        '200':
+          description: Auteur mis à jour
+        '401':
+          description: Non authentifié
+        '404':
+          description: Auteur introuvable
+        '422':
+          description: Validation échouée
+    delete:
+      tags: [Authors]
+      summary: Supprimer un auteur
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204':
+          description: Auteur supprimé (Aucun contenu)
+        '401':
+          description: Non authentifié
+        '404':
+          description: Auteur introuvable
+
+  /books:
+    get:
+      tags: [Books]
+      summary: Liste les livres (avec filtre optionnel available)
+      parameters:
+        - name: available
+          in: query
+          required: false
+          schema: { type: boolean }
+          description: Filtrer par disponibilité (true ou false)
+      responses:
+        '200':
+          description: Liste des livres retournée avec succès
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Book' }
+                  message: { type: string }
+    post:
+      tags: [Books]
+      summary: Ajouter un livre
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBookInput' }
+      responses:
+        '201':
+          description: Livre créé avec succès
+        '401':
+          description: Non authentifié
+        '422':
+          description: Validation échouée
+
+  /books/{id}:
+    get:
+      tags: [Books]
+      summary: Détails d'un livre et son auteur
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Détails du livre
+        '404':
+          description: Livre introuvable
+    put:
+      tags: [Books]
+      summary: Modifier un livre
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateBookInput' }
+      responses:
+        '200':
+          description: Livre mis à jour
+        '401':
+          description: Non authentifié
+        '404':
+          description: Livre introuvable
+        '422':
+          description: Validation échouée
+    delete:
+      tags: [Books]
+      summary: Supprimer un livre
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204':
+          description: Livre supprimé
+        '401':
+          description: Non authentifié
+        '404':
+          description: Livre introuvable
+
+  /books/{id}/summary:
+    post:
+      tags: [Books]
+      summary: Génère et sauvegarde un résumé via OpenAI
+      description: Génère un résumé concis du livre via l'IA et le sauvegarde en BDD. Si un résumé existe déjà, le retourne sans nouvel appel API.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Résumé généré ou existant retourné avec succès
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SummaryResponse' }
+        '401':
+          description: Non authentifié
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '404':
+          description:
